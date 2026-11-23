@@ -13,7 +13,7 @@ EDIT_COLOR = (0.65, 0.12, 0.12)
 # Create BlendShape
 def create_quick_blendshape():
 
-    selection = cmds.ls(sl=True, long=True, type="transform")
+    selection = cmds.ls(sl=1,long=1,type="transform")
 
     if len(selection) != 2:
         cmds.warning("Please select exactly TWO polygon objects.")
@@ -95,6 +95,54 @@ def toggle_edit(node, index, button):
         cmds.warning("Cannot enter Target Editing Mode: {}".format(e))
 
 
+# Mirror / Flip Target
+def target_operation(operation, node, index, edit_button):
+
+    if not cmds.objExists(node):
+        cmds.warning("BlendShape node no longer exists.")
+        return
+
+    # Get base geometry index
+    try:
+        base_index = get_base_index(node)
+
+    except Exception as e:
+        cmds.warning(str(e))
+        return
+
+    # Check current editing state
+    was_editing = EDIT_STATE["node"] == node
+
+    # Temporarily exit Sculpt Editing
+    if was_editing:
+        end_edit()
+
+    try:
+
+        if operation == "mirror":
+            cmds.blendShape(node,edit=1,mirrorTarget=(base_index, index),mirrorDirection=1,symmetryAxis="X",symmetrySpace=1)
+        elif operation == "flip":
+            cmds.blendShape(node,edit=1,flipTarget=(base_index, index),symmetryAxis="X",symmetrySpace=1)
+        print("{} Target completed.".format(operation.capitalize()))
+
+    except Exception as e:
+        cmds.warning("{} Target failed: {}".format(operation.capitalize(),e))
+
+    finally:
+
+        # Resume Target Editing
+        if was_editing:
+            try:
+                cmds.sculptTarget(node,edit=True,target=index)
+                EDIT_STATE["node"] = node
+                EDIT_STATE["index"] = index
+                cmds.button(edit_button,edit=True,label="Finish Editing",backgroundColor=EDIT_COLOR)
+
+            except Exception as e:
+                end_edit()
+                cmds.button(edit_button,edit=True,label="Edit",backgroundColor=NORMAL_COLOR)
+                cmds.warning("Cannot resume Target Editing: {}".format(e))
+
 # Create Final Shape
 def create_final_shape(node, index, target):
 
@@ -134,30 +182,14 @@ def show_quick_editor(node, index):
         cmds.deleteUI(WINDOW)
 
     end_edit()
-
-    # Get target name
-    aliases = cmds.aliasAttr(node, query=True) or []
-
-    target_name = "Target_{}".format(index)
-
-    for i in range(0, len(aliases), 2):
-
-        if aliases[i + 1] == "weight[{}]".format(index):
-            target_name = aliases[i]
-            break
-
-    attr = "{}.weight[{}]".format(node, index)
+    attr = node+'.envelope'
 
     # Get target mesh
     target = cmds.listConnections(node + ".outputGeometry",source=False,destination=True,type="mesh")
-
-    # Use the blendShape destination geometry's parent
     geometries = cmds.blendShape(node,query=True,geometry=True)
-
     if not geometries:
         cmds.warning("Cannot find blendShape target geometry.")
         return
-
     target = geometries[0]
 
     # Create window
@@ -165,13 +197,17 @@ def show_quick_editor(node, index):
     cmds.columnLayout(adjustableColumn=True,rowSpacing=10,columnOffset=("both", 12))
 
     cmds.separator(height=5)
-    cmds.text(label="Target: {}".format(target_name),align="left")
+    cmds.text(label=node,align="left")
     
-    cmds.attrFieldSliderGrp(label="Weight",attribute=attr,minValue=0.0,maxValue=1.0,step=0.01)
+    cmds.attrFieldSliderGrp(attribute=attr,minValue=0.0,maxValue=1.0,step=0.01)
     
     edit_button = cmds.button(label="Edit",height=32,backgroundColor=NORMAL_COLOR)
-
     cmds.button(edit_button,edit=True,command=lambda *_:toggle_edit(node, index, edit_button))
+    cmds.gridLayout(numberOfRowsColumns=[1,3],cellWidth=106)
+    mirror_button = cmds.button(label="mirror",command=lambda *_: target_operation("mirror",node,index,edit_button))
+    flip_button = cmds.button(label="flip",command=lambda *_: target_operation("flip",node,index,edit_button))
+    cmds.setParent("..")
+    
     cmds.button(label="Finish",command=lambda *_:create_final_shape(node, index, target))
     cmds.showWindow(WINDOW)
     cmds.separator(height=5)
