@@ -1,4 +1,5 @@
 import maya.cmds as cmds
+import maya.mel as mel
 
 WINDOW = "QuickBlendShapeEditor"
 
@@ -94,20 +95,28 @@ def toggle_edit(node, index, button):
 
         cmds.warning("Cannot enter Target Editing Mode: {}".format(e))
 
+# Sculpt Mode
+def activate_smooth_target(node):
+
+    if not EDIT_STATE["node"]:
+        cmds.warning("Please enter Target Editing Mode first.")
+        return
+    geo = cmds.blendShape(node,query=True,geometry=True)
+    cmds.select(geo,r=1)
+    try:
+        mel.eval('setMeshSculptTool "Sculpt";')
+        mel.eval('setMeshSculptTool("SmoothTarget");')
+
+    except Exception as e:
+        cmds.warning(
+            "Cannot activate Smooth Target: {}".format(e)
+        )
 
 # Mirror / Flip Target
 def target_operation(operation, node, index, edit_button):
 
     if not cmds.objExists(node):
         cmds.warning("BlendShape node no longer exists.")
-        return
-
-    # Get base geometry index
-    try:
-        base_index = get_base_index(node)
-
-    except Exception as e:
-        cmds.warning(str(e))
         return
 
     # Check current editing state
@@ -120,9 +129,10 @@ def target_operation(operation, node, index, edit_button):
     try:
 
         if operation == "mirror":
-            cmds.blendShape(node,edit=1,mirrorTarget=(base_index, index),mirrorDirection=1,symmetryAxis="X",symmetrySpace=1)
+            cmds.blendShape(node,edit=1,mirrorTarget=(0, index),mirrorDirection=1,symmetryAxis="X",symmetrySpace=1)
         elif operation == "flip":
-            cmds.blendShape(node,edit=1,flipTarget=(base_index, index),symmetryAxis="X",symmetrySpace=1)
+            cmds.blendShape(node,edit=1,flipTarget=(0, index),symmetryAxis="X",symmetrySpace=1)
+        cmds.symmetricModelling(symmetry=False)
         print("{} Target completed.".format(operation.capitalize()))
 
     except Exception as e:
@@ -182,6 +192,11 @@ def show_quick_editor(node, index):
         cmds.deleteUI(WINDOW)
 
     end_edit()
+
+    # Get target name
+    #aliases = cmds.aliasAttr(node, query=True) or []
+
+    #attr = "{}.weight[{}]".format(node, index)
     attr = node+'.envelope'
 
     # Get target mesh
@@ -204,6 +219,7 @@ def show_quick_editor(node, index):
     edit_button = cmds.button(label="Edit",height=32,backgroundColor=NORMAL_COLOR)
     cmds.button(edit_button,edit=True,command=lambda *_:toggle_edit(node, index, edit_button))
     cmds.gridLayout(numberOfRowsColumns=[1,3],cellWidth=106)
+    sculpt_button = cmds.button(label="sculpt",command=lambda *_: activate_smooth_target(node))
     mirror_button = cmds.button(label="mirror",command=lambda *_: target_operation("mirror",node,index,edit_button))
     flip_button = cmds.button(label="flip",command=lambda *_: target_operation("flip",node,index,edit_button))
     cmds.setParent("..")
